@@ -157,6 +157,8 @@
   const SF = { play: '\u{100284}', pause: '\u{100286}', heartFill: '\u{1002B5}', heart: '\u{1002B4}', bubble: '\u{102139}', share: '\u{100250}', more: '\u{100360}', chevL: '\u{100189}', chevR: '\u{10018A}' };
   const heartGlyph = () => `<i class="sf sf-rounded sf-20">${SF.heart}</i>`;
   const likeGlyph = (rid) => rid ? `<img src="${REACTIONS.find((r) => r.id === rid).src}" alt="">` : heartGlyph();
+  // the smooth-corner factor from styles.css (1 where corner-shape isn't supported): radii set from here scale with it
+  const SM = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sm')) || 1;
   const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const toastEl = $('#toast');
@@ -168,8 +170,9 @@
     toastT = setTimeout(() => toastEl.classList.remove('is-on'), 1800);
   };
 
-  // items in a column pop out from the centre: delay by distance, drift from the centre
-  const colVars = (i, n) => `--o:${n - 1 - i}`;
+  // menus open in a row to the right of the icon: the item nearest the icon comes first;
+  // --rest = items after this one, so every label lands at the same spot, right after the row
+  const colVars = (i, n) => `--o:${i};--rest:${n - 1 - i}`;
 
   // ---------- static parts ----------
   // stories: each avatar opens its owner's vertical fashion shot
@@ -184,7 +187,65 @@
     s.onclick = () => openStory(i);
     return s;
   }));
-  $('#chats').append(...CHATS.map((c, i) => el(`<li data-i="${i}"><img src="${c.img}" alt=""><span>${c.name}</span><span class="status ${c.online ? 'is-online' : ''}">${c.status}</span></li>`)));
+  $('#chats').append(...CHATS.map((c, i) => el(`<li data-i="${i}" aria-label="${c.name}" title="${c.name}"><img src="${c.img}" alt=""><span class="chats__label" aria-hidden="true">Отправить ${c.dat}</span></li>`)));
+
+  // ---------- top bar: gone the moment you scroll down, back on the way up ----------
+  {
+    const bar = $('.topbar');
+    const bg = $('.topbar-bg');
+    let lastY = scrollY, upRun = 0;
+    const hide = (on) => { bar.classList.toggle('is-hidden', on); bg.classList.toggle('is-hidden', on); };
+    const onScroll = () => {
+      const y = scrollY, dy = y - lastY;
+      lastY = y;
+      bg.classList.toggle('is-top', y < 8);
+      if (y <= 0) { hide(false); upRun = 0; }
+      else if (bar.contains(document.activeElement)) { /* never while typing a search */ }
+      else if (dy > 0) { hide(true); upRun = 0; }                // any step down: away at once
+      else if (dy < 0 && (upRun -= dy) > 6) hide(false);    // a deliberate step up brings it back
+      // the blurred header is showing: something carried passes under it (see the drag code)
+      document.documentElement.classList.toggle('head-on', y >= 8 && !bg.classList.contains('is-hidden'));
+    };
+    addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+  }
+
+  // ---------- scrolling back up: a post's actions, stuck to the bottom of the screen, climb over its comments.
+  // While they are over them, that post's comments (and their reactions) are hidden; scrolling down or the actions
+  // settling back at the bottom of the post brings them back. Only that post — never all of them at once ----------
+  {
+    let lastY = scrollY;
+    const check = () => {
+      const y = scrollY, up = y < lastY, down = y > lastY;
+      lastY = y;
+      document.querySelectorAll('.post').forEach((p) => {
+        const side = p.querySelector('.cside'), inner = p.querySelector('.rail__inner'), body = p.querySelector('.post__body');
+        if (!side || !inner || !body) return;
+        if (down) { side.classList.remove('is-covered'); return; }
+        if (!up) return;
+        const r = inner.getBoundingClientRect(), b = body.getBoundingClientRect();
+        if (b.bottom < 0 || b.top > innerHeight) return;
+        const list = side.querySelector('.clist').getBoundingClientRect();
+        const stuck = r.bottom < b.bottom - 1;            // pinned to the screen, not resting at the post's bottom
+        const over = list.height > 0 && r.top < list.bottom;   // …and already up over the comments
+        side.classList.toggle('is-covered', stuck && over);
+      });
+    };
+    addEventListener('scroll', check, { passive: true });
+  }
+
+  // ---------- VK logo: glides back to the top (like #top, but smooth and without touching the address) ----------
+  $('.logo').addEventListener('click', (e) => {
+    e.preventDefault();
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scrollTo({ top: 0, behavior: still ? 'auto' : 'smooth' });
+  });
+
+  // ---------- left menu: a click shakes the item like an error ----------
+  document.querySelectorAll('.menu li').forEach((li) => li.addEventListener('click', () => {
+    li.classList.remove('is-shake'); void li.offsetWidth; li.classList.add('is-shake');
+  }));
+  document.querySelectorAll('.menu li').forEach((li) => li.addEventListener('animationend', () => li.classList.remove('is-shake')));
 
   // ---------- posts ----------
   const postsRoot = $('#posts');
@@ -219,7 +280,7 @@
           <div class="rail">
             <div class="rail__inner">
               <div class="rail__group">
-                <div class="act act--like ${p.liked ? 'is-on' : ''}">
+                <div class="act act--like ${p.liked ? 'is-on' : ''}" style="--n:${REACTIONS.length}">
                   <div class="pop"><div class="pop__box">
                     ${REACTIONS.map((r, i) => `<button class="pop__item reaction" style="${colVars(i, REACTIONS.length)}" data-r="${r.id}" aria-label="${r.label}"><span class="pop__face"><img src="${r.src}" alt=""></span><span class="pop__label">${r.label}</span></button>`).join('')}
                   </div></div>
@@ -233,7 +294,7 @@
                   <span class="act__num">${p.comments}</span>
                 </div>
               </div>
-              <div class="act act--share">
+              <div class="act act--share" style="--n:${SHARE_TO.length}">
                 <div class="pop"><div class="pop__box">
                   ${SHARE_TO.map((u, i) => `<button class="pop__item peer" style="${colVars(i, SHARE_TO.length)}" data-u="${i}" aria-label="Отправить ${u.dat}"><span class="pop__face"><img src="${u.img}" alt=""><span class="peer__ok">${icon('i-check')}</span></span><span class="pop__label">Отправить ${u.dat}</span></button>`).join('')}
                 </div></div>
@@ -290,11 +351,9 @@
     node.querySelectorAll('.act').forEach((act) => {
       let t;
       if (!act.querySelector('.pop')) return;
-      const pop = $('.pop', act), box = $('.pop__box', act);
       act.addEventListener('mouseenter', () => {
         clearTimeout(t); closeAll(act);
         if (act.classList.contains('is-picking')) return;
-        pop.style.setProperty('--pop-h', `${box.offsetHeight}px`);
         act.classList.add('is-open');
       });
 
@@ -372,6 +431,15 @@
 
     // quick share
     const share = $('.act--share', node);
+    // «Поделиться» makes room above the icon (pushing the like and comments up); the room stays while the pointer
+    // is anywhere in the actions, so nothing shifts under it
+    const railInner = $('.rail__inner', node);
+    let roomT;
+    share.addEventListener('mouseenter', () => { clearTimeout(roomT); share.classList.add('has-room'); });
+    railInner.addEventListener('mouseleave', () => {
+      roomT = setTimeout(() => { if (!share.classList.contains('is-open')) share.classList.remove('has-room'); }, 240);
+    });
+    railInner.addEventListener('mouseenter', () => clearTimeout(roomT));
     const shareNum = $('.act__num', share);
     share.querySelectorAll('.peer').forEach((b) => b.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -397,7 +465,7 @@
   const STEP_MS = 1100;       // at most one comment change per this interval, so each can be read
   function seed(node) {
     const p = node._post;
-    const H = 619 * p.ratio[1] / p.ratio[0];
+    const H = 556 * p.ratio[1] / p.ratio[0];
     const n = Math.max(3, Math.min(5, Math.round(H / 140)));
     const pool = COMMENTS[node.dataset.key].slice().sort(() => Math.random() - 0.5);
     node._comments = [];
@@ -499,55 +567,22 @@
     addEventListener('resize', onScroll);
   };
   // ---------- drag to share: post pictures, the video and the music go into a chat ----------
-  // the thing shrinks under the cursor and leaves a grey placeholder behind; the chats say «Тяните, чтобы поделиться»,
-  // the row under the cursor says «Отпустите», and on release it flies into that chat's avatar
+  // the thing shrinks under the cursor and leaves a dashed placeholder behind; the avatar under the cursor
+  // grows, and on release the thing flies into it — no captions anywhere
   {
     const chats = $('.chats');
-    const title = $('h3', chats);
-    const TITLE = title.textContent;
     let drag = null;
-
-    // every text change here goes blur-out → blur-in
-    const swapText = (el, text, ms = 140) => {
-      if ((el.dataset.text ?? el.textContent) === text) return;
-      el.dataset.text = text;
-      el.classList.add('is-swap');
-      clearTimeout(el._t);
-      el._t = setTimeout(() => { el.textContent = text; el.classList.remove('is-swap'); }, ms);
-    };
-    // instant change, no transition at all (the «Отпустите» hint must feel immediate)
-    const setNow = (el, text) => {
-      clearTimeout(el._t); clearTimeout(el._back); clearTimeout(el._slow);
-      el.dataset.text = text;
-      el.style.transition = 'none';
-      el.classList.remove('is-swap', 'is-slow');
-      el.textContent = text;
-      void el.offsetWidth;
-      el.style.transition = '';
-    };
-    const statusOf = (row) => $('.status', row);
-    const restNow = (row) => { const st = statusOf(row); st.style.transition = 'none'; st.classList.remove('is-note'); setNow(st, st.dataset.rest); };
-    // «Отправлено» → time, slowly and softly
-    const restStatus = (row) => {
-      const st = statusOf(row);
-      st.classList.add('is-slow');
-      st.classList.remove('is-note');
-      swapText(st, st.dataset.rest, 300);
-      clearTimeout(st._slow);
-      st._slow = setTimeout(() => st.classList.remove('is-slow'), 800);
-    };
-    chats.querySelectorAll('.status').forEach((st) => { st.dataset.rest = st.textContent; });
 
     // what can be dragged, and how it looks while carried
     const SOURCES = [
-      { sel: '.media__frame', lift: .32, over: .22,
+      { sel: '.media__frame', lift: 1, over: 1,   // taken at its own size: it only shrinks on the way (see move)
         ghost: (src, node) => {
           const slides = src.querySelectorAll('.media__track img');
           const idx = slides.length > 1 ? (parseInt($('.media__count', node)?.textContent, 10) || 1) - 1 : 0;
           return slides.length ? slides[idx].cloneNode() : src.cloneNode(true);
         } },
       // the video travels exactly as it was taken — same frame, paused or playing, with its progress — just without controls
-      { sel: '#pip', lift: .5, over: .36,
+      { sel: '#pip', lift: 1, over: 1,
         ghost: (src) => {
           const wrap = document.createDocumentFragment();
           wrap.append($('.pip__media', src).cloneNode());
@@ -572,12 +607,22 @@
           chip.append($('.player__cover img', src).cloneNode(), Object.assign(document.createElement('span'), { textContent: $('.player__title span', src).textContent }));
           return chip;
         } },
+      // an author travels as a chip with their avatar and name, like the music
+      { sel: '.post .post__who', lift: 1, over: 1, chip: true, noCount: true,
+        ghost: (src) => {
+          const chip = document.createElement('div');
+          chip.className = 'drag-chip';
+          chip.append($('.post__ava', src).cloneNode(), Object.assign(document.createElement('span'), { textContent: $('.post__author', src).textContent }));
+          return chip;
+        } },
+      // a story travels whole — its picture inside its ring
+      { sel: '.story', lift: 1, over: 1, noCount: true, cls: 'drag-ghost--story', ghost: (src) => src.cloneNode(true) },
     ];
 
     const startDrag = (e, d) => {
       const r = d.src.getBoundingClientRect();
       const ghost = document.createElement('div');
-      ghost.className = 'drag-ghost' + (d.kind.chip ? ' drag-ghost--chip' : '');
+      ghost.className = 'drag-ghost' + (d.kind.chip ? ' drag-ghost--chip' : '') + (d.kind.cls ? ` ${d.kind.cls}` : '');
       const inner = d.kind.ghost(d.src, d.node);
       if (inner.tagName === 'IMG') inner.draggable = false;
       ghost.append(inner);
@@ -588,8 +633,10 @@
       const fx = Math.min(1, Math.max(0, (d.x - r.left) / r.width)), fy = Math.min(1, Math.max(0, (d.y - r.top) / r.height));
       Object.assign(ghost.style, {
         width: d.kind.chip ? 'auto' : `${r.width}px`, height: d.kind.chip ? 'auto' : `${r.height}px`,
-        left: `${e.clientX}px`, top: `${e.clientY}px`,
+        left: '0px', top: '0px',
       });
+      // carried by translate (--px/--py), not left/top: no layout on every pointer move (Safari stuttered)
+      ghost.style.setProperty('--px', `${e.clientX}px`); ghost.style.setProperty('--py', `${e.clientY}px`);
       const anchor = (x, y) => {
         ghost.style.setProperty('--tx', `${-x * 100}%`); ghost.style.setProperty('--ty', `${-y * 100}%`);
         ghost.style.setProperty('--ox', `${x * 100}%`); ghost.style.setProperty('--oy', `${y * 100}%`);
@@ -598,14 +645,109 @@
       ghost.style.setProperty('--lift', d.kind.lift);
       ghost.style.setProperty('--over', d.kind.over);
       document.body.append(ghost);
-      document.documentElement.classList.add('is-dragging');
+      document.documentElement.classList.add('is-dragging', 'is-carrying');
+      headOver();
       d.src.classList.add('is-drag-source');   // grey placeholder in its place
       chats.classList.add('is-armed');
-      swapText(title, 'Перетащите, чтобы поделиться');
       const gr = ghost.getBoundingClientRect();
-      Object.assign(d, { ghost, r, gw: gr.width, gh: gr.height, anchor, over: false, active: true });
+      Object.assign(d, { ghost, r, gw: gr.width, gh: gr.height, fy, anchor, over: false, active: true });
+      measureDock(d);
+      // the distance from where it was picked up to the dock: the whole way the size is spread over
+      d.d0 = Math.max(1, Math.hypot(Math.max(d.dock.l - d.x, 0, d.x - d.dock.r), Math.max(d.dock.t - d.y, 0, d.y - d.dock.b)));
+      d.s = d.kind.lift; d.sNow = null; d.rs = null;
       requestAnimationFrame(() => ghost.classList.add('is-lifted'));
+      // the size follows the pointer through a per-frame ease from the start (no CSS transition restarted on every
+      // move — that is what made Safari stutter); nothing shrinks on pickup, it is taken at its own size
+      setTimeout(() => {
+        if (drag !== d) return;
+        ghost.classList.add('is-tracking');
+        d.sNow = parseFloat(getComputedStyle(ghost).scale) || d.kind.lift;
+        const tick = () => {
+          if (drag !== d) return;
+          d.sNow += (d.s - d.sNow) * .28;
+          ghost.style.setProperty('--s', d.sNow.toFixed(4));
+          // corners: only re-set when the size has changed noticeably — a new radius means repainting the picture
+          if (!d.rs || Math.abs(d.sNow / d.rs - 1) > .15) { d.rs = d.sNow; ghost.style.setProperty('--rs', d.rs.toFixed(4)); }
+          fadeUnderHead(d);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }, 0);
     };
+
+    // copies of the logo and the avatar/bell, laid over the header while something is carried under it
+    // (the originals sit in the side columns' own layers and can't rise above the carried picture)
+    const over = document.createElement('div');
+    over.className = 'head-over'; over.setAttribute('aria-hidden', 'true');
+    document.body.append(over);
+    const headOver = () => {
+      over.replaceChildren(...['.logo', '.side__top'].map((sel) => {
+        const src = $(sel), r = src.getBoundingClientRect(), c = src.cloneNode(true);
+        Object.assign(c.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+        return c;
+      }));
+    };
+    const doneCarrying = () => document.documentElement.classList.remove('is-carrying');
+
+    // under the header, the picture fades out exactly as the header's white covers things: a mask on the picture
+    // itself, in screen terms (no extra layer over the page, nothing switching places — those made the header blink)
+    const HEAD = 104, SOLID = 41.6, A = .92;   // the header's height, its solid part, its white
+    const headStops = [[0, 1 - A], [SOLID, 1 - A]];
+    for (let i = 1; i <= 10; i++) {
+      const t = i / 10;
+      headStops.push([SOLID + (HEAD - SOLID) * t, 1 - A * (1 + Math.cos(Math.PI * t)) / 2]);
+    }
+    // …and it blurs the way the header blurs: blurred copies of the picture inside it, each shown over a band of the
+    // header (strong at the top, none at the bottom) — the picture blurs itself, so no live backdrop blur has to
+    // follow a moving, resizing picture (that is what flickered)
+    const BLURS = [   // radius on screen, and the band of the header (screen px) where it shows
+      { r: 8, stops: [[0, 1], [48, 1], [70, 0]] },
+      { r: 3, stops: [[44, 0], [62, 1], [80, 1], [102, 0]] },
+    ];
+    const toLocal = (stops, top, s, alpha) => `linear-gradient(to bottom, ${stops.map(([y, a]) =>
+      `rgba(0,0,0,${(alpha ? a : a).toFixed(3)}) ${((y - top) / s).toFixed(1)}px`).join(', ')})`;
+    const setMask = (n, m) => { n.style.maskImage = n.style.webkitMaskImage = m; };
+    const fadeUnderHead = (d) => {
+      const g = d.ghost, s = d.sNow, py = d.ly ?? d.y;
+      const top = py - d.fy * d.gh * s;   // the picture's top edge on screen (it scales about the grab point)
+      const on = document.documentElement.classList.contains('head-on') && top < HEAD;
+      if (!on) {
+        if (d.masked) { setMask(g, ''); d.blurs?.forEach((b) => { b.el.hidden = true; }); d.masked = false; }
+        return;
+      }
+      setMask(g, toLocal(headStops, top, s));
+      // the blurred copies: made once (not for live video — a second and third playing copy would cost too much)
+      if (d.blurs === undefined) {
+        const src = g.firstElementChild;
+        d.blurs = src && !g.querySelector('video, canvas') ? BLURS.map((b) => {
+          const el = document.createElement('div');
+          el.className = 'ghost-blur';
+          el.append(src.cloneNode(true));
+          g.append(el);
+          return { ...b, el, at: 0 };
+        }) : null;
+      }
+      d.blurs?.forEach((b) => {
+        b.el.hidden = false;
+        // the radius is set in the picture's own pixels, so it reads the same on screen whatever its size;
+        // only re-set when the size has moved on noticeably (a new radius means a new blur)
+        if (!b.at || Math.abs(s / b.at - 1) > .1) { b.at = s; b.el.style.filter = `blur(${(b.r / s).toFixed(2)}px)`; }
+        setMask(b.el, toLocal(b.stops, top, s));
+      });
+      d.masked = true;
+    };
+
+    // the dock and its avatars, measured once per drag (and again after a scroll) instead of on every move
+    const measureDock = (d) => {
+      const box = (n) => { const r = n.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+      d.dock = box(chats);
+      d.rows = [...chats.querySelectorAll('li')].map((li) => ({ li, ...box(li) }));
+    };
+    const dockAt = (d, x, y) => {
+      const c = d.dock, inside = (q) => x >= q.l && x <= q.r && y >= q.t && y <= q.b;
+      return { inChats: inside(c), row: d.rows.find(inside)?.li || null };
+    };
+    addEventListener('scroll', () => { if (drag?.active) measureDock(drag); }, { passive: true });
 
     const targetAt = (x, y) => {
       const hit = document.elementFromPoint(x, y);
@@ -618,20 +760,35 @@
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
         startDrag(e, drag);
       }
-      drag.ghost.style.left = `${e.clientX}px`;
-      drag.ghost.style.top = `${e.clientY}px`;
-      const { inChats, row } = targetAt(e.clientX, e.clientY);
-      chats.classList.toggle('is-drop', inChats);
-      drag.ghost.classList.toggle('is-over', inChats);
+      drag.lx = e.clientX; drag.ly = e.clientY;
+      drag.ghost.style.setProperty('--px', `${e.clientX}px`);
+      drag.ghost.style.setProperty('--py', `${e.clientY}px`);
+      const { inChats, row } = dockAt(drag, e.clientX, e.clientY);
+      if (inChats !== drag.over) {
+        drag.over = inChats;
+        chats.classList.toggle('is-drop', inChats);
+        drag.ghost.classList.toggle('is-over', inChats);
+      }
+      // the size follows the way travelled, in proportion: where it was picked up it has its carried size,
+      // at the dock it is 36px tall — halfway there, halfway between (so the avatars stay in view while you aim)
+      const cr = drag.dock;
+      const dist = Math.hypot(Math.max(cr.l - e.clientX, 0, e.clientX - cr.r), Math.max(cr.t - e.clientY, 0, e.clientY - cr.b));
+      // pulled further away than where it was picked up, it grows at the same rate (up to 1.3× its own size)
+      const small = 36 / drag.gh;               // gh = its height before lifting
+      const grow = 1.3 * drag.kind.lift, kMin = (grow - drag.kind.lift) / (small - drag.kind.lift);
+      const k = Math.min(1, Math.max(kMin, 1 - dist / drag.d0));
+      drag.s = inChats ? small : drag.kind.lift + (small - drag.kind.lift) * k;   // eased toward per frame (see startDrag)
+      // perspective: on the way it turns away from you, toward the dock, as if going deeper into a room —
+      // the edge facing the chats recedes; the turn peaks mid-way and flattens out on arrival
+      const vx = (cr.l + cr.r) / 2 - e.clientX, vy = (cr.t + cr.b) / 2 - e.clientY;
+      const len = Math.hypot(vx, vy) || 1;
+      // pulled further away than where it was picked up, it turns more as it grows (full turn at full growth)
+      const turn = inChats ? 0 : k >= 0 ? Math.sin(Math.PI * k) * 32 : Math.min(1, k / kMin) * 32;
+      drag.ghost.style.setProperty('--ry', `${(vx / len) * turn}deg`);
+      drag.ghost.style.setProperty('--rx', `${(-vy / len) * turn}deg`);
       if (row !== drag.row) {
-        if (drag.row) { drag.row.classList.remove('is-target'); restNow(drag.row); }
-        if (row) {
-          row.classList.add('is-target');
-          const st = statusOf(row);
-          st.style.transition = 'none';
-          st.classList.add('is-note');
-          setNow(st, 'Отпустите');
-        }
+        drag.row?.classList.remove('is-target');
+        row?.classList.add('is-target');
         drag.row = row;
       }
     };
@@ -658,13 +815,22 @@
         removeEventListener('pointermove', wake);
       };
       setTimeout(() => addEventListener('pointermove', wake), 0);
-      swapText(title, TITLE);
       const { inChats, row } = targetAt(e.clientX, e.clientY);
       const to = row || (inChats ? [...chats.querySelectorAll('li')].sort((a, b) =>
-        Math.abs(a.getBoundingClientRect().top + 14 - e.clientY) - Math.abs(b.getBoundingClientRect().top + 14 - e.clientY))[0] : null);
-      if (d.row && d.row !== to) restNow(d.row);
+        Math.abs(a.getBoundingClientRect().top + 20 - e.clientY) - Math.abs(b.getBoundingClientRect().top + 20 - e.clientY))[0] : null);
       chats.querySelectorAll('li.is-target').forEach((li) => li.classList.remove('is-target'));
       const g = d.ghost;
+      // back from translate to left/top at the very same spot (no transition on either), then land as before
+      g.style.left = `${d.lx ?? e.clientX}px`; g.style.top = `${d.ly ?? e.clientY}px`;
+      g.style.setProperty('--px', '0px'); g.style.setProperty('--py', '0px');
+      g.style.removeProperty('--rs');
+      // the turn it had when let go: sent, it squares up as it lands; not sent, the original flies home from it
+      const turnedX = parseFloat(g.style.getPropertyValue('--rx')) || 0, turnedY = parseFloat(g.style.getPropertyValue('--ry')) || 0;
+      if (to) { g.style.setProperty('--ry', '0deg'); g.style.setProperty('--rx', '0deg'); }
+      g.style.maskImage = g.style.webkitMaskImage = '';
+      g.querySelectorAll('.ghost-blur').forEach((b) => b.remove());
+      void g.offsetWidth;
+      g.classList.remove('is-tracking');
       g.classList.add('is-landing');
       if (to) {
         // into the avatar: the centre glides onto the avatar while it shrinks into a lit, blurred orb
@@ -672,29 +838,26 @@
         // the scale stays put and the box itself squares up, so the shrink is straight, with no swelling mid-way
         const sc = parseFloat(getComputedStyle(g).scale) || 1;
         d.anchor(.5, .5);
-        if (d.kind.chip) g.style.setProperty('--s', 28 / Math.max(d.gw, d.gh));
+        const end = a.width * .7;   // a lit orb a little smaller than the avatar it sinks into
+        if (d.kind.chip) g.style.setProperty('--s', end / Math.max(d.gw, d.gh));
         else {
           g.style.setProperty('--s', sc);
-          g.style.width = g.style.height = `${28 / sc}px`;
-          g.style.borderRadius = `${14 / sc}px`;   // px → px, so the corners round smoothly into a circle
+          g.style.width = g.style.height = `${end / sc}px`;
+          g.style.borderRadius = `${end / 2 / sc}px`;   // px → px, so the corners round smoothly into a circle
         }
         g.classList.add('is-sent');
         g.style.left = `${a.left + a.width / 2}px`;
         g.style.top = `${a.top + a.height / 2}px`;
-        const st = statusOf(to);
         setTimeout(() => {
-          to.classList.remove('is-target');
-          st.classList.add('is-note');
-          swapText(st, 'Отправлено');
-          clearTimeout(st._back);
-          st._back = setTimeout(() => restStatus(to), 900);
-          if (d.node) { d.node._state.shares++; setNum($('.act--share .act__num', d.node), d.node._state.shares); }
+          // the avatar takes it in with a small gulp
+          to.classList.remove('is-got'); void to.offsetWidth; to.classList.add('is-got');
+          if (d.node && !d.kind.noCount) { d.node._state.shares++; setNum($('.act--share .act__num', d.node), d.node._state.shares); }
         }, 300);
       }
       if (to) {
         // sent: the original grows back out of its centre like a story the moment it is let go
         appear(d.src);
-        setTimeout(() => g.remove(), 470);
+        setTimeout(() => { g.remove(); doneCarrying(); }, 470);   // the layers settle only once it is gone
       } else {
         // not sent: the original itself flies home from the exact spot it was let go, lit with white on the way
         const gr = g.getBoundingClientRect();
@@ -703,8 +866,8 @@
         const r0 = d.src.getBoundingClientRect();
         // from the ghost's square back into its own proportions (the music chip just moves)
         const sx = d.kind.chip ? 1 : g.offsetWidth * sc / r0.width, sy = d.kind.chip ? 1 : g.offsetHeight * sc / r0.height;
-        g.remove();
-        appear(d.src, { x: gr.left + gr.width / 2, y: gr.top + gr.height / 2, sx, sy, rot });
+        g.remove(); doneCarrying();
+        appear(d.src, { x: gr.left + gr.width / 2, y: gr.top + gr.height / 2, sx, sy, rot, rx: turnedX, ry: turnedY });
       }
     };
 
@@ -716,7 +879,7 @@
       Object.assign(frame.style, {
         left: `${r.left - (track ? 8 : 0)}px`, top: `${r.top - (track ? 5 : 0)}px`,
         width: `${r.width + (track ? 16 : 0)}px`, height: `${r.height + (track ? 10 : 0)}px`,
-        borderRadius: track ? '10px' : getComputedStyle(src).borderRadius,
+        borderRadius: track ? `${10 * SM()}px` : getComputedStyle(src).borderRadius,
       });
       document.body.append(frame);
       src.classList.remove('is-drag-source');
@@ -729,9 +892,11 @@
         const dx = from.x - (r.left + r.width / 2), dy = from.y - (r.top + r.height / 2);
         src.style.zIndex = 60;
         src.animate([
-          { transform: `translate(${dx}px, ${dy}px) rotate(${from.rot}deg) scale(${from.sx}, ${from.sy})`, borderRadius: `${8 / Math.max(from.sx, .01)}px`, filter: 'blur(0px)' },
+          // from exactly how it was let go — size, place and its turn in depth — back to flat in its spot;
+          // its own corners all the way (they scale with it)
+          { transform: `translate(${dx}px, ${dy}px) perspective(900px) rotateX(${from.rx || 0}deg) rotateY(${from.ry || 0}deg) rotate(${from.rot}deg) scale(${from.sx}, ${from.sy})`, filter: 'blur(0px)' },
           { filter: 'blur(10px)', offset: .35 },
-          { transform: 'none', filter: 'blur(0px)' },
+          { transform: 'translate(0px, 0px) perspective(900px) rotateX(0deg) rotateY(0deg) rotate(0deg) scale(1, 1)', filter: 'blur(0px)' },
         ], { duration: 560, easing: 'cubic-bezier(.22, 1, .36, 1)' }).onfinish = () => { src.style.zIndex = ''; };
       } else {
         src.animate([
@@ -748,7 +913,7 @@
     };
 
     document.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button')) return;
+      if (e.button !== 0 || e.target.closest('button:not(.story)')) return;   // a story is a button, and draggable
       const kind = SOURCES.find((k) => e.target.closest(k.sel));
       if (!kind) return;
       const src = e.target.closest(kind.sel);
@@ -759,7 +924,7 @@
       addEventListener('pointerup', finish, { once: true });
       addEventListener('pointercancel', finish, { once: true });
     });
-    document.addEventListener('dragstart', (e) => { if (e.target.closest?.('.media__frame, #pip, .player__track')) e.preventDefault(); });
+    document.addEventListener('dragstart', (e) => { if (e.target.closest?.('.media__frame, #pip, .player__track, .post__who, .story')) e.preventDefault(); });
   }
 
   // ---------- story viewer: grows out of the avatar with a blur, vertical, centred ----------
@@ -787,7 +952,7 @@
     return { left: (innerWidth - w) / 2, top: (innerHeight - h) / 2 + 18, width: w, height: h };
   };
   const place = (r, radius) => Object.assign(svFrame.style, {
-    left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, borderRadius: `${radius}px`,
+    left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, borderRadius: `${radius * SM()}px`,
   });
   // the avatar the story grows from / shrinks back into; if it has scrolled away, use a small square in the centre
   // the story comes out of, and goes back into, the exact element it was opened from
@@ -827,12 +992,12 @@
         left: `${cx - w / 2}px`, top: `${cy - h / 2}px`, width: `${w}px`, height: `${h}px`,
         ...(orb ? {
           // rounds into a circle on the last stretch, stays blurred, and dissolves on the avatar
-          borderRadius: `${16 + (w / 2 - 16) * Math.pow(1 - Math.min(1, u / 0.6), 0.6)}px`,
+          borderRadius: `${16 * SM() + (w / 2 - 16 * SM()) * Math.pow(1 - Math.min(1, u / 0.6), 0.6)}px`,
           filter: `blur(${Math.max(14 * (1 - Math.min(1, u / 0.4)), 80 * Math.pow(1 - u, 1.2) * Math.min(1, w / 300))}px)`,
           opacity: Math.min(1, u / 0.16),
         } : {
           // blur is zero exactly on the avatar, heavy mid-flight, zero again in place
-          borderRadius: `${11.2 + (16 - 11.2) * p}px`,
+          borderRadius: `${(11.2 + (16 - 11.2) * p) * SM()}px`,
           filter: `blur(${80 * Math.pow(1 - u, 1.2) * Math.min(1, w / 300) * Math.min(1, u / 0.14)}px)`,
           opacity: 1,
         }),
@@ -994,29 +1159,42 @@
       toggle.setAttribute('aria-label', paused ? 'Играть' : 'Пауза');
     };
     pip.addEventListener('click', () => setPaused(!pip.classList.contains('is-paused')));
-    // closes like a story: collapses into a blurred, white-lit orb that goes into the cross
+    // closes like a story: collapses into a blurred, white-lit orb that sinks into its bottom-right corner,
+    // while the space it took folds away so the chats dock slides down into the corner
     $('.pip__close', pip).addEventListener('click', (e) => {
       e.stopPropagation();
       const r = pip.getBoundingClientRect();
-      const c = $('.pip__close .sf', pip).getBoundingClientRect();
-      const ox = c.left + c.width / 2 - r.left, oy = c.top + c.height / 2 - r.top;   // cross centre, local
+      const end = 22;                                  // orb diameter when it reaches the corner
+      const ox = r.width - end / 2, oy = r.height - end / 2;   // orb centre at the end, local
       pip.style.transformOrigin = `${ox}px ${oy}px`;
-      const end = 22;                                  // orb diameter when it reaches the cross
       const sx = end / r.width, sy = end / r.height;   // non-uniform, so the 50% radius ends as a circle
-      // scaling about the cross leaves the box centre slightly off it — shift so the orb centres on the cross
+      // scaling about the corner point leaves the box centre slightly off it — shift so the orb centres there
       const at = (kx, ky) => `translate(${-(r.width / 2 - ox) * kx}px, ${-(r.height / 2 - oy) * ky}px) scale(${kx}, ${ky})`;
       const mx = (1 + sx) / 2.4, my = (1 + sy) / 2.4;
       const opts = { duration: 480, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' };
       pip.classList.add('is-closing');
       pip.animate([
-        { transform: 'none', borderRadius: '11px', filter: 'blur(0px)', opacity: 1 },
+        { transform: 'none', borderRadius: `${11 * SM()}px`, filter: 'blur(0px)', opacity: 1 },
         { transform: at(mx, my), borderRadius: '40%', filter: 'blur(40px)', opacity: 1, offset: .5 },
         { transform: at(sx, sy), borderRadius: '50%', filter: 'blur(160px)', opacity: 0 },
       ], opts).finished.then(() => {
         pip.classList.replace('is-closing', 'is-closed');
       });
       $('.pip__shade', pip).animate([{ opacity: 0 }, { opacity: 1, offset: .35 }, { opacity: 1 }], opts);
+      // the room kept for the video folds away and the dock glides down into the corner
+      reserve.disconnect();
+      dock.classList.remove('has-pip');   // the frame opens onto the bottom of the screen too
+      dock.animate([{ marginBottom: `${dock.style.marginBottom}` }, { marginBottom: '0px' }],
+        { duration: 560, delay: 140, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'forwards' });
     });
+    // the video is pinned to the bottom-right corner; the chats dock keeps room for it right above
+    const dock = $('.chats');
+    // 16 = 8 between the video and the drop frame + the frame's own 8px around the dock
+    const keepRoom = () => { dock.style.marginBottom = `${pip.offsetHeight + 16}px`; };
+    dock.classList.add('has-pip');
+    const reserve = new ResizeObserver(keepRoom);
+    reserve.observe(pip);
+    keepRoom();
   }
 
   (document.fonts?.ready || Promise.resolve()).then(start);

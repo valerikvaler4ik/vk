@@ -10,8 +10,27 @@
   --grey: rgba(59, 59, 59, 0.35);
   --accent: #0080ff;
   --online: #55d900;
-  --field: #f6f6f6;
+  --field: rgba(0, 0, 0, .035);   /* hover plates: the old #f6f6f6 on white, but see-through over the blur */
   --corners: 11px;
+  /* the header's white: solid under the bar, then an eased fade to nothing */
+  --head-fade: linear-gradient(
+    rgba(255, 255, 255, 0.920) 0%,
+    rgba(255, 255, 255, 0.920) 40%,
+    rgba(255, 255, 255, 0.897) 46%,
+    rgba(255, 255, 255, 0.832) 52%,
+    rgba(255, 255, 255, 0.730) 58%,
+    rgba(255, 255, 255, 0.602) 64%,
+    rgba(255, 255, 255, 0.460) 70%,
+    rgba(255, 255, 255, 0.318) 76%,
+    rgba(255, 255, 255, 0.190) 82%,
+    rgba(255, 255, 255, 0.088) 88%,
+    rgba(255, 255, 255, 0.023) 94%,
+    rgba(255, 255, 255, 0.000) 100%
+  );
+  /* smooth corners: every rounded thing uses the same corner shape. --sm scales the radius the softened corner
+     needs to look like a Figma corner of the authored radius: superellipse(1.25) × 1.12 ≈ Figma «corner smoothing» 15%.
+     It stays 1 (plain round corners) where corner-shape isn't supported */
+  --sm: 1;
   --spring: cubic-bezier(.3, 1.15, .5, 1);
   --spring-soft: cubic-bezier(.25, 1.05, .5, 1);
   --font: "SFPro Web", "SF Pro", "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
@@ -56,8 +75,9 @@ svg { width: 20px; height: 20px; flex: none; }
   padding: 8px 0;
   display: flex; flex-direction: column;
 }
-.logo { width: 40px; height: 40px; margin-bottom: 40px; }
-.menu { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 13px; }
+.logo { display: block; width: 40px; height: 40px; margin-bottom: 40px; }
+.logo img { display: block; border-radius: calc(var(--corners) * var(--sm)); }
+.menu { list-style: none; margin: -6.5px 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
 .menu li {
   display: flex; align-items: center; gap: 4px;
   /* Figma "Text": SF Pro 16 / 18.5, weight 600 */
@@ -65,54 +85,110 @@ svg { width: 20px; height: 20px; flex: none; }
   font-variation-settings: "wdth" 100, "opsz" 24;
   color: var(--grey);
   cursor: pointer; transition: color .2s;
+  /* the hit area fills the old 13px gaps (6.5 above + 6.5 below) and runs out to the screen's left edge,
+     so the pointer never falls between items — the text stays exactly where it was */
+  padding: 6.5px 0 6.5px 8px; margin-left: -8px;
 }
 .menu li:hover, .menu li.is-active { color: var(--black); }
 .nav__foot { margin: auto 0 0; font-size: 13.5px; line-height: 15px; color: var(--grey); }
 .nav__foot a { color: inherit; text-decoration: none; transition: color .2s; }
 .nav__foot a:hover { color: var(--black); }
 
-/* ---------- feed (619 + 8 + 26 rail) ---------- */
-.feed { width: 653px; flex: none; padding-bottom: 120px; }
-.topbar { display: flex; gap: 6px; padding-top: 8px; width: 619px; }
-.search {
-  flex: 1; height: 40px; border-radius: 12.798px;
-  background: var(--field); border: 1.163px solid rgba(26, 26, 26, .02);
-  display: flex; align-items: center; justify-content: center;
-  /* "􀊫 Поиск": SF Pro Display Medium 17.452, line-height auto */
-  font-family: var(--font-display); font-size: 17.452px; font-weight: 500; line-height: normal;
-  font-variation-settings: normal;
-  color: rgba(26, 26, 26, .5);
+/* ---------- feed: 9 grid columns (556) + 8 + 26 rail ---------- */
+/* starts one grid column (54.667 + 8 gutter) further right */
+.feed { width: 590px; flex: none; padding-bottom: 120px; }
+.topbar {
+  /* sticks to the top: gone the moment you scroll down, back as soon as you scroll up */
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: 24px; padding-top: 8px; width: 556px;
+  /* coming back: slides down with the backdrop (same spring) while it blurs in and fades in */
+  transition: transform .5s var(--spring), opacity .3s ease-out, filter .3s ease-out, visibility 0s;
 }
-.sf-search { font-family: var(--font-display); white-space: pre; }
+/* going away: slides up together with the backdrop (same timing) while it blurs out and fades out */
+.topbar.is-hidden {
+  transform: translateY(-112px); opacity: 0; filter: blur(8px); visibility: hidden; pointer-events: none;
+  transition: transform .16s cubic-bezier(.4, 0, 1, 1), opacity .16s ease-in, filter .16s ease-in, visibility 0s .16s;
+}
+/* the bar lies on a white gradient over a progressive blur — strongest (10px) at the top, none at the bottom —
+   across the whole screen. Stacked layers, each blurring a band of its own, add up to the smooth 10 → 0 ramp.
+   It sits over the feed but under the left menu and the right column (their logo and avatar stay crisp) */
+.topbar-bg {
+  position: fixed; z-index: 20; top: 0; left: 0; right: 0; height: 104px; pointer-events: none;
+  transition: transform .5s var(--spring), opacity .3s ease;
+}
+.topbar-bg.is-hidden { transform: translateY(-112px); transition: transform .16s cubic-bezier(.4, 0, 1, 1), opacity .3s ease; }
+.topbar-bg.is-top { opacity: 0; }
+/* while something is carried and the header is showing, the header stays on top: the picture fades out under the
+   header's white (a mask on the picture, see the drag code), and the bar's items, the logo and the avatar/bell
+   (copies, see .head-over) stay above it. Nothing is laid over the page itself, so the header never changes.
+   When the header isn't showing (top of the page, or hidden after scrolling down) the picture is above everything */
+html.is-carrying.head-on .topbar { z-index: 460; }
+.head-over { position: fixed; inset: 0; z-index: 455; pointer-events: none; display: none; }
+/* blurred copies of the carried picture, shown under the header (see the drag code) */
+.ghost-blur { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.ghost-blur > img, .ghost-blur > .media__frame { display: block; width: 100%; height: 100%; object-fit: cover; }
+.drag-ghost--chip .ghost-blur { background: #fff; }
+html.is-carrying.head-on .head-over { display: block; }
+.head-over > * { position: fixed; margin: 0; }   /* at the very top of the page there is nothing to lift the bar from */
+.topbar-bg i { position: absolute; inset: 0; }
+.topbar-bg i:nth-child(1) { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); mask-image: linear-gradient(#000 0%, #000 22%, transparent 42%); }
+.topbar-bg i:nth-child(2) { backdrop-filter: blur(6px);  -webkit-backdrop-filter: blur(6px);  mask-image: linear-gradient(transparent 18%, #000 36%, #000 48%, transparent 64%); }
+.topbar-bg i:nth-child(3) { backdrop-filter: blur(3px);  -webkit-backdrop-filter: blur(3px);  mask-image: linear-gradient(transparent 42%, #000 58%, #000 68%, transparent 84%); }
+.topbar-bg i:nth-child(4) { backdrop-filter: blur(1px);  -webkit-backdrop-filter: blur(1px);  mask-image: linear-gradient(transparent 64%, #000 78%, rgba(0,0,0,.7) 86%, rgba(0,0,0,.3) 93%, transparent 100%); }
+.topbar-bg::after {
+  content: ""; position: absolute; inset: 0;
+  /* solid under the bar, then an eased (cosine) fade: flat where it ends, so no lighter band marks the edge */
+  background: var(--head-fade);
+}
+.nav__inner, .side__inner { z-index: 30; }
+/* search: folded into a plain text button; opens into a field when clicked */
+.search {
+  position: relative; isolation: isolate;
+  height: 40px; display: flex; align-items: center; cursor: text;
+  /* same type as «Создать»: SF Pro Medium 15.5 / 550 */
+  font-size: 15.5px; line-height: 18.5px; font-weight: 550;
+  color: var(--black);
+}
+.sf-search { white-space: pre; }
 .search input {
   border: 0; outline: 0; background: none; font: inherit; color: var(--black);
   width: 64px; transition: width .4s var(--spring);
 }
-.search input::placeholder { color: rgba(26, 26, 26, .5); }
-.search input:focus { width: 320px; }
+.search input::placeholder { color: var(--black); }
+.search { transition: scale .25s var(--spring); }
+.search input:focus { width: 240px; }
 .create {
-  height: 40px; padding: 0 12px; border-radius: var(--corners);
-  background: var(--field); border: 1.055px solid rgba(26, 26, 26, .02);
+  position: relative; isolation: isolate;
+  flex: none; height: 40px; padding: 0; background: none; border: 0;
   display: flex; align-items: center; white-space: pre;
+  font-size: 15.5px; line-height: 18.5px; font-weight: 550; color: var(--black);
+  cursor: pointer; transition: opacity .2s, scale .25s var(--spring);
 }
+/* top bar hovers: the same grey rounded plate as under the post authors, the full 40px tall (like the logo
+   and the avatar), reaching 8px past the text on each side */
+.search::before, .create::before {
+  content: ""; position: absolute; z-index: -1; inset: 0 -8px; border-radius: calc(10px * var(--sm));
+  background: var(--field); opacity: 0; transform: scale(.96); transition: opacity .2s, transform .3s var(--spring);
+}
+.search:hover::before, .search:focus-within::before, .create:hover::before { opacity: 1; transform: none; }
 
 /* stories: top 88, 56×56, border 2.8, padding 2.8, gap 5.6, then 39 to posts */
 .stories { display: flex; gap: 5.6px; margin: 40px 0 39px; }
 .story {
   width: 56px; height: 56px; padding: 2.8px;
-  border: 2.8px solid var(--accent); border-radius: 15.4px;
+  border: 2.8px solid var(--accent); border-radius: calc(15.4px * var(--sm));
   cursor: pointer; transition: border-color .3s;
 }
-.story img { width: 100%; height: 100%; object-fit: cover; border-radius: 11.2px; }
+.story img { width: 100%; height: 100%; object-fit: cover; border-radius: calc(11.2px * var(--sm)); }
 .story.is-seen { border-color: rgba(59, 59, 59, .15); }
 
 .posts { display: flex; flex-direction: column; gap: 32px; }
 
 /* ---------- post ---------- */
-.post { width: 653px; --head-gap: 8px; --text-gap: 6px; }
+.post { width: 590px; --head-gap: 8px; --text-gap: 6px; }
 .post[data-key="arzamas"] { --head-gap: 10px; --text-gap: 7px; }
-.post__head { display: flex; align-items: center; gap: 8px; width: 619px; margin-bottom: var(--head-gap); }
-.post__ava { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; }
+.post__head { display: flex; align-items: center; gap: 8px; width: 556px; margin-bottom: var(--head-gap); }
+.post__ava { width: 28px; height: 28px; border-radius: calc(8px * var(--sm)); object-fit: cover; }
 .post__who { position: relative; isolation: isolate; display: flex; align-items: center; gap: 8px; margin-right: auto; cursor: pointer; }
 .post__author { white-space: nowrap; }
 .post__more { position: relative; isolation: isolate; color: var(--grey); width: 28px; height: 28px; display: grid; place-items: center; }
@@ -120,8 +196,8 @@ svg { width: 20px; height: 20px; flex: none; }
 .post__body { display: flex; gap: 8px; align-items: stretch; }
 
 /* media + gallery */
-.media { position: relative; width: 619px; flex: none; }
-.media__frame { position: relative; overflow: hidden; border-radius: var(--corners); background: #eee; }
+.media { position: relative; width: 556px; flex: none; }
+.media__frame { position: relative; overflow: hidden; border-radius: calc(var(--corners) * var(--sm)); background: #eee; }
 .media__track { display: flex; transition: transform .6s cubic-bezier(.22, 1, .36, 1); }
 .media__track img { width: 100%; flex: none; aspect-ratio: var(--ratio, 4 / 5); object-fit: cover; }
 
@@ -144,8 +220,8 @@ svg { width: 20px; height: 20px; flex: none; }
 .media .media__nav[disabled] { opacity: 0; pointer-events: none; }
 
 .media__count {
-  position: absolute; z-index: 4; bottom: 12px; right: 12px;
-  padding: 0 8px; height: 24px; border-radius: 8px;
+  position: absolute; z-index: 4; top: 12px; right: 12px;   /* top-right corner, shown on hover */
+  padding: 0 8px; height: 24px; border-radius: calc(8px * var(--sm));
   display: flex; align-items: center;
   background: rgba(0, 0, 0, .2); backdrop-filter: blur(25px); -webkit-backdrop-filter: blur(25px);
   color: #fff; font-size: 13.5px; line-height: 15px;
@@ -167,16 +243,24 @@ svg { width: 20px; height: 20px; flex: none; }
 .card-text__foot { display: flex; justify-content: space-between; font-size: 13.5px; line-height: 15px; opacity: .6; }
 
 /* ---------- action rail: bound to the image, pinned to the window bottom ---------- */
-.rail { position: relative; z-index: 10; width: 26px; flex: none; display: flex; flex-direction: column; justify-content: flex-end; }
+.rail { --rail-h: 158px; position: relative; width: 26px; flex: none; display: flex; flex-direction: column; justify-content: flex-end; }
 .rail__inner {
-  position: sticky; bottom: 0;
+  position: sticky; bottom: 0; z-index: 10;
   display: flex; flex-direction: column; gap: 10px; padding-bottom: 4px;
 }
-/* white fade under the whole rail block, so comments sliding beneath it on scroll back never collide */
-.rail__inner::before {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
-  top: -48px; bottom: 0; left: -4px; width: 300px;
-  background: linear-gradient(to bottom, rgba(255,255,255,0), #fff 48px);
+/* the menus open to the right, toward the picture-in-picture video (z 150): while the pointer is in the actions
+   or a menu is open, the actions go above the video — otherwise the row slid under it, the pointer hit the video,
+   the menu shut and reopened, and the whole thing flickered */
+.rail__inner:hover, .rail__inner:has(.act.is-open) { z-index: 160; }
+/* white fade under the actions, so comments sliding beneath them on scroll never collide. It is a layer of its own
+   (sticky alongside the actions, overlapping them via the negative margin) and stays under the video even while the
+   actions are lifted — as part of the actions it painted the video's corner white on every hover */
+.rail::before {
+  content: ""; position: sticky; bottom: 0; z-index: 9; pointer-events: none;
+  align-self: flex-start; flex: none; margin-left: -4px; width: 300px;
+  /* a tall, eased fade (140px) above the actions: the comment just above them is already gone */
+  height: calc(var(--rail-h) + 140px); margin-bottom: calc(-1 * var(--rail-h));
+  background: linear-gradient(to bottom, rgba(255,255,255,0.000) 0px, rgba(255,255,255,0.038) 18px, rgba(255,255,255,0.146) 35px, rgba(255,255,255,0.309) 52px, rgba(255,255,255,0.500) 70px, rgba(255,255,255,0.691) 88px, rgba(255,255,255,0.854) 105px, rgba(255,255,255,0.962) 122px, rgba(255,255,255,1.000) 140px);
 }
 .rail__group { display: flex; flex-direction: column; gap: 12px; }
 .act {
@@ -188,67 +272,96 @@ svg { width: 20px; height: 20px; flex: none; }
 /* reaction art has ~4px padding inside its 32px box — render it at 32px so the visible shape matches the 26px SF icon, without changing the row height */
 .act__icon img { display: block; width: 32px; height: 32px; margin: -6px -3px -2px; }   /* sits 2px higher */
 .act:active .act__icon { transform: scale(.88); }
-.act__num { font-size: 15.5px; line-height: 18.5px; text-align: center; font-variant-numeric: tabular-nums; display: inline-block; }
+.act__num { font-size: 15.5px; line-height: 19px; text-align: center; font-variant-numeric: tabular-nums; display: inline-block; }
 .act__num.bump { animation: bump .55s var(--spring); }
 @keyframes bump {
   0% { transform: translateY(6px); opacity: 0; filter: blur(4px); }
   100% { transform: none; opacity: 1; filter: none; }
 }
 
-/* quick reactions / quick share: no plates, no clipping — the rail column grows upward from the button */
+/* quick reactions / quick share: no plates — a row that opens to the right of the button, level with its icon */
 .pop {
-  height: 0; margin-bottom: 0;
-  display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
-  transition: height .45s cubic-bezier(.25, .8, .35, 1), margin-bottom .45s cubic-bezier(.25, .8, .35, 1);
+  /* centred exactly on the icon: count 19 + gap 1 + half the 24px icon = 32, whole pixels */
+  position: absolute; left: 100%; bottom: 32px;
+  padding-left: 2px;                                 /* part of the hit area, so the pointer never falls in a gap */
+  transform: translateY(50%);
+  display: flex; align-items: center;
 }
-.act.is-open .pop { height: var(--pop-h, 0px); margin-bottom: 10px; }
-.pop__box { flex: none; display: flex; flex-direction: column; align-items: center; gap: 0; }
+.act--like .pop { bottom: 34px; }   /* the like art is drawn 2px above its box — the reactions line up with what you see */
+.pop__box { flex: none; display: flex; flex-direction: row; align-items: center; gap: 0; }
 /* closed menus must not catch the pointer (their invisible items overflow above the icons) */
 .act:not(.is-open) .pop { pointer-events: none; }
 .pop__item {
-  position: relative; display: grid; place-items: center;
+  /* the hit box never moves — only the picture inside it animates, so the hover can't hop between items
+     while they slide in under a still pointer */
+  position: relative; display: grid; place-items: center; isolation: isolate;
   width: 44px; padding: 4px 0;   /* touching hit areas: no dead gaps between items */
-  opacity: 0; filter: blur(10px); transform: translateY(10px) scale(.6);
-  transition: opacity .35s ease, filter .45s ease, transform .5s var(--spring);
+}
+/* no hover plate: the label above says which one is under the pointer */
+.pop__face {
+  position: relative; display: block;
+  opacity: 0; filter: blur(10px); translate: -12px 0; scale: .6;
+  /* open/close: opacity, blur, slide, size — staggered */
+  transition: opacity .35s ease, filter .45s ease, translate .5s var(--spring), scale .5s var(--spring);
   transition-delay: calc(var(--o, 0) * 45ms);
 }
-.act.is-open .pop__item { opacity: 1; filter: none; transform: none; }
-.act:not(.is-open) .pop__item { transition-delay: 0s; }
+.act.is-open .pop__face { opacity: 1; filter: none; translate: 0 0; scale: 1; }
+.act:not(.is-open) .pop__face { transition-delay: 0s; }
 /* picking: everything except the chosen one blurs away */
-.act.is-picking .pop__item { opacity: 0; filter: blur(12px); transform: scale(.5); transition-delay: 0s; }
-.act.is-picking .pop__item.is-chosen { opacity: 0; transition: none; }
-.pop__face { position: relative; display: block; transition: transform .25s var(--spring); }
-.pop__item:hover .pop__face { transform: scale(1.1); }
+.act.is-picking .pop__face { opacity: 0; filter: blur(12px); translate: 0 0; scale: .5; transition-delay: 0s; }
+.act.is-picking .pop__item.is-chosen .pop__face { opacity: 0; transition: none; }
 .pop__label {
-  position: absolute; left: calc(50% + 24px); top: 50%;
-  white-space: nowrap; pointer-events: none;
-  font-size: 15.5px; line-height: 18.5px; font-weight: 550; color: var(--black);
-  opacity: 0; filter: blur(8px); transform: translate(-6px, -50%);
-  transition: opacity .25s ease, filter .3s ease, transform .35s var(--spring);
+  /* above the hovered item, centred on it */
+  position: absolute; left: 50%; bottom: calc(100% + 2px); translate: -50% 0;
+  height: 20px; white-space: nowrap; pointer-events: none;
+  font-size: 15.5px; line-height: 20px; font-weight: 550; color: var(--black);
+  opacity: 0; filter: blur(8px); transform: translateY(4px);
+  transition: none;   /* leaving: gone at once, so it never overlaps the next label */
 }
-.pop__item:hover .pop__label { opacity: 1; filter: none; transform: translate(0, -50%); }
+/* the first item's label starts at the item's edge, so it never runs back over the picture */
+.pop__item:first-child .pop__label { left: 3px; translate: 0 0; }
+.peer:first-child .pop__label { left: 3px; }
+.pop__item:hover .pop__label { opacity: 1; filter: none; transform: none; transition: opacity .25s ease, filter .3s ease, transform .35s var(--spring); }
 .pop__label.is-swap { opacity: 0 !important; filter: blur(8px) !important; }
 /* hover labels of the actions themselves: same type and blur-in as the menu labels, beside the icon */
 .act__label {
-  position: absolute; left: calc(50% + 24px); bottom: 31.5px;   /* = centre of the icon (count 18.5 + gap 1 + half the icon) */
-  white-space: nowrap; pointer-events: none;
-  font-size: 15.5px; line-height: 18.5px; font-weight: 550; color: var(--black);
-  opacity: 0; filter: blur(8px); transform: translate(-6px, 50%);
-  transition: opacity .25s ease, filter .3s ease, transform .35s var(--spring);
+  /* above the icon's level, just right of it — where the first item's label shows (same line as all labels) */
+  position: absolute; left: calc(100% + 8px); top: -28px;
+  height: 20px; white-space: nowrap; pointer-events: none;
+  font-size: 15.5px; line-height: 20px; font-weight: 550; color: var(--black);
+  opacity: 0; filter: blur(8px); transform: translateY(4px);
+  transition: none;   /* leaving: gone at once (see .pop__label) */
 }
-.act:has(> .act__icon:hover, > .act__num:hover) > .act__label { opacity: 1; filter: none; transform: translate(0, 50%); }
+.act:has(> .act__icon:hover, > .act__num:hover) > .act__label { opacity: 1; filter: none; transform: none; transition: opacity .25s ease, filter .3s ease, transform .35s var(--spring); }
+.act--like > .act__label { top: -29px; left: 0; }   /* «Нравится / Не нравится» right above the like (same line as the reaction labels) */
+/* «Комментарии»: beside the icon, centred on it */
+.act--comment > .act__label { top: 2px; left: calc(100% + 8px); }
+/* «Поделиться»: above the icon, in the column itself — hovering the share pushes the comments and the like up
+   to make room. The room stays while the menu is open (only the words hide when an avatar is hovered, so its own
+   label can show), so nothing jumps under the pointer */
+.act--share > .act__label {
+  position: relative; left: auto; top: auto; order: -1; align-self: flex-start;
+  height: 0; margin-bottom: 0;
+  transition: height .35s var(--spring), margin-bottom .35s var(--spring);
+}
+/* the room opens on hovering the share and only closes once the pointer has left the actions altogether —
+   closing it while the pointer moved on to the like dropped the like 24px under the pointer: the glitch */
+.act--share.has-room > .act__label { height: 20px; margin-bottom: 4px; }
+.act--share:has(> .act__icon:hover, > .act__num:hover) > .act__label {
+  transition: height .35s var(--spring), margin-bottom .35s var(--spring), opacity .25s ease, filter .3s ease, transform .35s var(--spring);
+}
 .act.is-picking > .act__label { opacity: 0; filter: blur(8px); }
-/* while a menu is open the live comments step back so the labels read cleanly */
-.cside { transition: opacity .3s ease, filter .3s ease; }
-/* the comments step back once for the whole time the pointer is in the actions column — not per icon, which made them flicker */
-.post:has(.act.is-open) .cside, .post:has(.rail__inner:hover) .cside { opacity: 0; filter: blur(8px); }
+/* the live comments and their reactions stay put while the menus are hovered — no hiding, no blur
+   (blurring that whole 300px column every time the pointer entered the actions made the menus stutter) */
 
 .reaction .pop__face, .reaction img { width: 32px; height: 32px; }
 .reaction { padding: 1px 0; }
+.pop__item.reaction { width: 38px; }   /* reactions packed close: 6px between them */
 .reaction img { display: block; pointer-events: none; }
 
 .peer .pop__face, .peer img { width: 28px; height: 28px; }
-.peer img { display: block; border-radius: 8px; object-fit: cover; transition: opacity .2s; }
+.pop__item.peer { width: 34px; }   /* avatars packed close: 6px between them (hit areas still touch) */
+.peer img { display: block; border-radius: calc(8px * var(--sm)); object-fit: cover; transition: opacity .2s; }
 .peer__ok {
   position: absolute; right: -3px; bottom: -3px;
   width: 14px; height: 14px; border-radius: 50%;
@@ -277,6 +390,9 @@ svg { width: 20px; height: 20px; flex: none; }
 .post__body { position: relative; }
 /* same column as the action rail: 28px avatars centred on the 26px rail */
 .cside { position: absolute; top: 0; left: calc(100% - 27px); width: 300px; pointer-events: none; }
+.cside { transition: opacity .25s ease, filter .3s ease; }
+/* scrolling up with the actions over the comments: hidden (see the scroll code) */
+.cside.is-covered { opacity: 0; filter: blur(6px); }
 .clist {
   margin: 0; padding: 0; list-style: none;
   display: flex; flex-direction: column; align-items: flex-start;
@@ -289,7 +405,7 @@ svg { width: 20px; height: 20px; flex: none; }
   transition: max-height .8s ease, margin-top .8s ease, opacity .8s ease, filter .9s ease, transform .9s cubic-bezier(.25, .8, .35, 1);
 }
 .c__ava { position: relative; flex: none; width: 28px; height: 28px; }
-.c__ava > img:first-child { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; display: block; }
+.c__ava > img:first-child { width: 28px; height: 28px; border-radius: calc(8px * var(--sm)); object-fit: cover; display: block; }
 /* micro label: the commenter's reaction on the avatar corner */
 .c__rx { position: absolute; right: -8px; bottom: -7px; width: 19px; height: 19px; transform: rotate(var(--rxr, -14deg)); filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.18)); }
 .c__text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -309,7 +425,7 @@ svg { width: 20px; height: 20px; flex: none; }
 /* Figma sticker at full size: 40px avatar + 31px reaction rotated −18.79° */
 .rx__ava {
   position: absolute; left: 0; top: 0; width: 40px; height: 40px;
-  border-radius: 11px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .05);
+  border-radius: calc(11px * var(--sm)); overflow: hidden; border: 1px solid rgba(255, 255, 255, .05);
 }
 .rx__ava img { width: 100%; height: 100%; object-fit: cover; }
 .rx__emoji {
@@ -328,9 +444,9 @@ svg { width: 20px; height: 20px; flex: none; }
 }
 
 /* ---------- post text ---------- */
-.post__text { width: 619px; margin-top: var(--text-gap); display: flex; flex-direction: column; gap: 4px; }
+.post__text { width: 556px; margin-top: var(--text-gap); display: flex; flex-direction: column; gap: 4px; }
 .post__text p { margin: 0; white-space: pre-line; }
-.post__date { font-size: 15.184px; line-height: 18.727px; font-weight: 510; color: var(--grey); }
+.post__date { align-self: flex-start; font-size: 15.184px; line-height: 18.727px; font-weight: 510; color: var(--grey); }
 
 /* reveal on scroll */
 .post { opacity: 0; transform: translateY(24px); filter: blur(10px); transition: opacity .7s, transform .9s var(--spring-soft), filter .7s; }
@@ -343,23 +459,34 @@ svg { width: 20px; height: 20px; flex: none; }
   padding: 8px 0;
   display: flex; flex-direction: column;
 }
-.player { display: flex; align-items: center; gap: 8px; height: 40px; }
+/* the current track fills all the room between the search and «Создать» */
+.player { flex: 1; min-width: 0; display: flex; align-items: center; height: 40px; }
+.player__track { height: 40px; }
+/* top of the right column: just the avatar, notifications under it */
+.side__top { display: flex; justify-content: flex-end; }
+/* avatar with notifications right under it */
+.me-col { display: flex; flex-direction: column; gap: 6px; }
 .player__track { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; position: relative; cursor: pointer; isolation: isolate; }
 /* same hover plate as the chat rows */
 .player__track::before {
-  content: ""; position: absolute; z-index: -1; inset: -5px -8px; border-radius: 10px;
+  content: ""; position: absolute; z-index: -1; inset: 0 -8px; border-radius: calc(10px * var(--sm));   /* full 40px, like search and create */
   background: var(--field); opacity: 0; transform: scale(.96); transition: opacity .2s, transform .3s var(--spring);
 }
 .player__track:hover::before { opacity: 1; transform: none; }
 .player__cover { position: relative; width: 28px; height: 28px; flex: none; }
-.player__cover img { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; transition: opacity .3s, filter .3s; }
-.player__cover::after { content: ""; position: absolute; inset: 0; border-radius: 8px; background: rgba(0, 0, 0, .4); backdrop-filter: blur(2.5px); }
+.player__cover img { width: 28px; height: 28px; border-radius: calc(8px * var(--sm)); object-fit: cover; transition: opacity .3s, filter .3s; }
+.player__cover::after { content: ""; position: absolute; inset: 0; border-radius: calc(8px * var(--sm)); background: rgba(0, 0, 0, .4); backdrop-filter: blur(2.5px); }
 /* title glides back and forth; both edges fade (the left one right after the cover) */
 .player__title {
   /* text sits 8px from the cover: the 8px gap, minus the 6px fade zone the title reaches back over */
   flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; margin-left: -6px;
   -webkit-mask-image: linear-gradient(to right, transparent, #000 6px, #000 calc(100% - 20px), transparent);
           mask-image: linear-gradient(to right, transparent, #000 6px, #000 calc(100% - 20px), transparent);
+}
+/* the controls no longer sit on a solid patch (the plate is see-through): the title fades out before them instead */
+.player__track:hover .player__title {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 6px, #000 calc(100% - 84px), transparent calc(100% - 58px));
+          mask-image: linear-gradient(to right, transparent, #000 6px, #000 calc(100% - 84px), transparent calc(100% - 58px));
 }
 .player__title span {
   display: inline-block; padding: 0 16px 0 6px;
@@ -373,41 +500,39 @@ svg { width: 20px; height: 20px; flex: none; }
 /* controls float over the right end of the title — the title itself never moves for them */
 .player__ctrl {
   position: absolute; right: -4px; top: 50%; z-index: 2;
-  display: flex; align-items: center; gap: 2px; padding-left: 28px;
-  background: linear-gradient(to right, rgba(246, 246, 246, 0), var(--field) 26px);
+  display: flex; align-items: center; gap: 2px;
   opacity: 0; filter: blur(6px); transform: translate(8px, -50%);
   pointer-events: none;
   transition: opacity .25s, filter .3s, transform .4s var(--spring);
 }
 .player__track:hover .player__ctrl { opacity: 1; filter: none; transform: translate(0, -50%); pointer-events: auto; }
-.pc { width: 28px; height: 28px; flex: none; border-radius: 8px; display: grid; place-items: center; color: var(--black); transition: background .2s, transform .3s var(--spring); }
+.pc { width: 28px; height: 28px; flex: none; border-radius: calc(8px * var(--sm)); display: grid; place-items: center; color: var(--black); transition: background .2s, transform .3s var(--spring); }
 .pc .sf { font-size: 15.5px; line-height: 18.5px; font-weight: 550; }
 .pc:hover { background: rgba(0, 0, 0, .06); }
 .pc:active { transform: scale(.88); }
 /* waveform: five bars — they dance while the track plays and the player is hovered */
 .wave { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 2px; }
-.wave i { width: 2px; height: var(--h); border-radius: 1px; background: #fff; transform-origin: center; transition: transform .3s var(--spring); }
+.wave i { width: 2px; height: var(--h); border-radius: calc(1px * var(--sm)); background: #fff; transform-origin: center; transition: transform .3s var(--spring); }
 .wave i { animation: bar .9s ease-in-out var(--d) infinite alternate; }
 .player__track:hover .wave i { animation-duration: .6s; }
 .player.is-paused .wave i { animation: none !important; transform: scaleY(.4); }
 @keyframes bar { from { transform: scaleY(.35); } to { transform: scaleY(1.15); } }
-.icon-btn { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--corners); }
+.icon-btn { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border-radius: calc(var(--corners) * var(--sm)); }
 .icon-btn:hover { background: var(--field); }
-.me { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; }
+.me { display: block; width: 40px; height: 40px; border-radius: calc(var(--corners) * var(--sm)); object-fit: cover; }
 
-.chats { margin-top: 40px; }
-.chats h3 { margin: 0 0 12px; font: inherit; color: var(--grey); }
-.chats ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.chats li { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.chats li img { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; }
-.chats li span:nth-child(2) { flex: 1; }
-.chats .status { color: var(--grey); }
-.chats .status.is-online { color: var(--online); }
+/* chats: a 40px dock of square avatars + the messages button, in the bottom-right corner (Figma 267:270) */
+.chats { margin-top: auto; align-self: flex-end; width: 40px; display: flex; flex-direction: column; gap: 6px; }
+.chats ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.chats li { position: relative; width: 40px; height: 40px; cursor: pointer; }
+.chats li img { display: block; width: 40px; height: 40px; border-radius: calc(var(--corners) * var(--sm)); object-fit: cover; }
 
 /* picture-in-picture preview: sized by the media itself */
+/* pinned to the bottom-right corner of the window, above all the content (feed, menus, rails) but under an open story;
+   the chats dock keeps room for it right above (see app.js) */
 .pip {
-  position: relative; margin-top: auto; width: 368px; flex: none;
-  border-radius: var(--corners); overflow: hidden; cursor: pointer; background: #111;
+  position: fixed; right: 8px; bottom: 8px; z-index: 150; width: 368px;
+  border-radius: calc(var(--corners) * var(--sm)); overflow: hidden; cursor: pointer; background: #111;
   transition: opacity .35s, filter .4s, transform .5s var(--spring);
 }
 .pip__media { width: 100%; height: auto; }
@@ -458,12 +583,14 @@ html.is-dragging, html.is-dragging * { cursor: grabbing !important; user-select:
   border: 1.5px dashed rgba(59, 59, 59, .16);
   animation: placeholderIn .25s ease both;
 }
-.player__track.is-drag-source::after, .player__track.is-drag-returning::after { inset: -5px -8px; border-radius: 10px; }
-.media__frame.is-drag-source::after, .media__frame.is-drag-returning::after { border-radius: var(--corners); }
+.player__track.is-drag-source::after, .player__track.is-drag-returning::after { inset: -5px -8px; border-radius: calc(10px * var(--sm)); }
+.media__frame.is-drag-source::after, .media__frame.is-drag-returning::after { border-radius: calc(var(--corners) * var(--sm)); }
 .media__frame.is-drag-source, .pip.is-drag-source { background: transparent; }
 /* the content blurs away while it is carried */
 .is-drag-source > * { opacity: 0 !important; filter: blur(10px) !important; transition: opacity .2s ease, filter .25s ease !important; }
 .player__track.is-drag-source::before { opacity: 0 !important; }
+.post__who.is-drag-source::after, .post__who.is-drag-returning::after { inset: -4px -6px; border-radius: calc(10px * var(--sm)); }
+.post__who.is-drag-source::before { opacity: 0 !important; }
 @keyframes placeholderIn { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: none; } }
 /* while something is carried nothing but the chats reacts to the pointer */
 html.is-dragging .app { pointer-events: none; }
@@ -471,19 +598,22 @@ html.is-dragging .chats { pointer-events: auto; }
 /* a thing flying back into place must not light up just because it passes under a still pointer */
 .is-settling, .is-settling * { pointer-events: none !important; }
 /* after sending: the dashed frame stays put and blurs away, the content grows out of its centre lit with white */
-.drag-frame { position: fixed; z-index: 150; pointer-events: none; border: 1.5px dashed rgba(59, 59, 59, .16); }
+.drag-frame { position: fixed; z-index: 400; pointer-events: none; border: 1.5px dashed rgba(59, 59, 59, .16); }
 .drag-glow {
   position: absolute; inset: 0; z-index: 30; pointer-events: none; border-radius: inherit;
   box-shadow: inset 0 0 36px 10px rgba(255, 255, 255, .95), inset 0 0 0 1.5px rgba(255, 255, 255, .9);
 }
-.player__track > .drag-glow { inset: -5px -8px; border-radius: 10px; }
+.player__track > .drag-glow { inset: -5px -8px; border-radius: calc(10px * var(--sm)); }
 .drag-ghost {
   /* left/top is the pointer itself; translate + origin keep the grab point under it whatever the size */
-  position: fixed; z-index: 150; pointer-events: none; overflow: hidden;
-  translate: var(--tx) var(--ty); transform-origin: var(--ox) var(--oy);
+  position: fixed; z-index: 400; pointer-events: none; overflow: hidden;
+  translate: calc(var(--px, 0px) + var(--tx)) calc(var(--py, 0px) + var(--ty)); transform-origin: var(--ox) var(--oy);
+  will-change: translate, scale;
   border-radius: var(--r, var(--corners)); background: #111;
   box-shadow: 0 18px 40px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .12);
   --s: 1; scale: var(--s);
+  /* turned in depth toward the chats while carried (see the drag code): a room with perspective */
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
   --ease: cubic-bezier(.22, 1, .36, 1);
   transition: scale .35s var(--spring), border-radius .35s var(--spring), filter .3s ease, opacity .3s ease, box-shadow .3s ease;
 }
@@ -502,46 +632,58 @@ html.is-dragging .chats { pointer-events: auto; }
 .drag-ghost > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .drag-ghost > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .drag-ghost > .media__frame { width: 100%; height: 100%; }
+/* a story keeps its ring: no dark backing behind the gap between the ring and the picture */
+.drag-ghost--story { background: transparent; }
+.drag-ghost > .story, .ghost-blur > .story { display: block; width: 100%; height: 100%; margin: 0; transform: none; scale: 1; }
 /* carried: a smooth spring scale about the grab point; corners read as 8px whatever the scale */
-.drag-ghost.is-lifted { --s: var(--lift, 1); border-radius: calc(8px / var(--s)); }
+/* carried: keeps the corners it had in place, and they scale along with it */
+.drag-ghost.is-lifted { --s: var(--lift, 1); }
 .drag-ghost.is-over { --s: var(--over, 1); rotate: 0deg; }
-.drag-ghost.is-landing { transition: left .4s var(--ease), top .4s var(--ease), translate .4s var(--ease), transform-origin .4s var(--ease), width .4s var(--ease), height .4s var(--ease), scale .4s var(--ease), rotate .4s ease, filter .35s ease, opacity .4s ease, border-radius .4s ease, box-shadow .4s ease; }
+/* tracking: the size is eased per frame from the drag code, so no transition on it here */
+.drag-ghost.is-tracking:not(.is-landing) { transition: transform .18s ease-out, filter .3s ease, opacity .3s ease, box-shadow .3s ease; }
+.drag-ghost.is-landing { transition: transform .4s var(--ease), left .4s var(--ease), top .4s var(--ease), translate .4s var(--ease), transform-origin .4s var(--ease), width .4s var(--ease), height .4s var(--ease), scale .4s var(--ease), rotate .4s ease, filter .35s ease, opacity .4s ease, border-radius .4s ease, box-shadow .4s ease; }
 /* let go into a chat: squares up, lights up and blurs into the avatar like a closing story */
 .drag-ghost.is-sent { filter: blur(14px); opacity: 0; }
-.drag-ghost.is-landing.is-sent { transition: left .42s var(--ease), top .42s var(--ease), translate .42s var(--ease), transform-origin .42s var(--ease), width .42s var(--ease), height .42s var(--ease), scale .42s var(--ease), border-radius .34s ease-in-out, filter .45s ease-in, opacity .44s cubic-bezier(.4, 0, .6, 1), box-shadow .3s ease; }
+.drag-ghost.is-landing.is-sent { transition: transform .42s var(--ease), left .42s var(--ease), top .42s var(--ease), translate .42s var(--ease), transform-origin .42s var(--ease), width .42s var(--ease), height .42s var(--ease), scale .42s var(--ease), border-radius .34s ease-in-out, filter .45s ease-in, opacity .44s cubic-bezier(.4, 0, .6, 1), box-shadow .3s ease; }
 /* music travels as a small track chip */
-.drag-ghost--chip { background: #fff; border-radius: 12px; }
-.drag-ghost--chip.is-lifted { border-radius: 12px; }
+.drag-ghost--chip { background: #fff; border-radius: calc(12px * var(--sm)); }
+.drag-ghost--chip.is-lifted { border-radius: calc(12px * var(--sm)); }
 .drag-chip { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; white-space: nowrap; color: var(--black); }
-.drag-chip img { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; }
-/* chats as a drop zone: white card with a grey frame */
+.drag-chip img, .drag-chip .post__ava { width: 28px; height: 28px; border-radius: calc(8px * var(--sm)); object-fit: cover; }
+/* chats as a drop zone: a white card with a dashed frame around the dock */
 .chats { position: relative; isolation: isolate; }
 .chats::before {
-  content: ""; position: absolute; z-index: -1; inset: -10px 0 -10px -12px; border-radius: 16px;
-  background: #fff; border: 1.5px dashed rgba(59, 59, 59, .14);
-  opacity: 0; transform: scale(.97); transition: opacity .25s, transform .4s var(--spring), border-color .25s, right .45s var(--spring);
+  /* runs into the right edge of the screen (the page's 8px side padding): no right border, no right corners —
+     and, with no video under it, into the bottom edge too */
+  content: ""; position: absolute; z-index: -1; inset: -8px -8px -8px -8px; pointer-events: none;
+  border-radius: calc(17px * var(--sm)) 0 0 0;
+  background: #fff; border: 1.5px dashed rgba(59, 59, 59, .14); border-right: 0; border-bottom: 0;
+  opacity: 0; transform: scale(.94); transform-origin: right bottom;   /* grows out of the screen corner */
+  transition: opacity .25s, transform .4s var(--spring), border-color .25s;
 }
-.chats.is-armed::before { opacity: 1; transform: none; right: 8px; }
-/* at rest the list sits flush with the right edge; only once a drag starts does its right side slide in */
-.chats ul { transition: padding-right .45s var(--spring); }
-.chats.is-armed ul { padding-right: 16px; }
-.chats.is-armed li::before { right: -4px; }
-/* while carrying, only the row actually under the pointer is lit — no leftover :hover plates */
-html.is-dragging .chats li:not(.is-target)::before { opacity: 0; transform: scale(.96); }
-html.is-dragging .chats li:not(.is-target) img { transform: none; }
-/* right after a drop the rows stay quiet until the pointer really moves again — no plate lit by a stale :hover */
-.chats.is-quiet li::before { opacity: 0 !important; transform: scale(.96) !important; }
-.chats.is-quiet li img { transform: none !important; }
-.chats li.is-target img { transform: scale(1.06); }
+/* with the video below: the frame closes at the bottom (line + corner), 8px above the video */
+.chats.has-pip::before {
+  border-radius: calc(17px * var(--sm)) 0 0 calc(17px * var(--sm));
+  border-bottom: 1.5px dashed rgba(59, 59, 59, .14); transform-origin: right center;
+}
+.chats.is-armed::before { opacity: 1; transform: none; }
 .chats.is-drop::before { border-color: rgba(59, 59, 59, .24); }
-/* text changes: blur out → blur in */
-.chats h3, .chats .status { transition: opacity .14s ease, filter .16s ease, color .2s; }
-.chats h3.is-swap, .chats .status.is-swap { opacity: 0; filter: blur(6px); }
-/* «Отправлено» → time: a slower, softer cross-blur */
-.chats .status.is-slow { transition: opacity .32s ease, filter .38s ease, color .45s ease; }
-.chats .status.is-note { color: var(--black); }
-/* the row under the cursor gets the ordinary hover plate */
-.chats li.is-target::before { opacity: 1; transform: none; }
+/* the avatar under the cursor grows; nothing else lights up while carrying or right after a drop */
+html.is-dragging .chats li:not(.is-target) img, .chats.is-quiet li img { transform: none !important; }
+.chats li.is-target img { transform: scale(1.14); }
+/* while dragging over an avatar: «Отправить Имени» (name in the dative) to its left, same type and blur-in as the menu labels */
+.chats__label {
+  position: absolute; right: calc(100% + 12px); top: 50%; margin-top: -10px; height: 20px;
+  white-space: nowrap; pointer-events: none;
+  font-size: 15.5px; line-height: 20px; font-weight: 550; color: var(--black);
+  opacity: 0; filter: blur(8px); transform: translateX(6px);
+  transition: none;   /* leaving: gone at once, so two labels never overlap while moving between avatars */
+}
+.chats li.is-target .chats__label { opacity: 1; filter: none; transform: none; transition: opacity .25s ease, filter .3s ease, transform .35s var(--spring); }
+.chats li.is-got img { animation: gulp .5s var(--spring); }
+@keyframes gulp { 0% { transform: scale(1.14); } 40% { transform: scale(.9); } 100% { transform: none; } }
+/* the video keeps its own place when it is the thing being carried */
+.pip.is-drag-source, .pip.is-settling { position: fixed; }
 
 /* ---------- story viewer ---------- */
 .sv { position: fixed; inset: 0; z-index: 200; pointer-events: none; visibility: hidden; }
@@ -571,7 +713,7 @@ html.is-dragging .chats li:not(.is-target) img { transform: none; }
 .sv__head .post__who::before { background: rgba(255, 255, 255, .12); }
 .sv__head .post__who, .sv__time { transition: opacity .22s, filter .22s; }
 .sv__time { color: rgba(255, 255, 255, .55); font-size: 15.184px; line-height: 18.727px; font-weight: 510; }
-.sv__bar { position: absolute; left: 10px; right: 10px; top: 10px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .3); overflow: hidden; }
+.sv__bar { position: absolute; left: 10px; right: 10px; top: 10px; height: 3px; border-radius: calc(2px * var(--sm)); background: rgba(255, 255, 255, .3); overflow: hidden; }
 .sv__bar i { display: block; height: 100%; background: #fff; transform-origin: left; transform: scaleX(0); }
 .sv.is-open:not(.is-swap) .sv__bar i { animation: progress 6s linear forwards; }
 .sv__nav { position: absolute; top: 0; bottom: 0; width: 40%; }
@@ -588,7 +730,7 @@ html.is-dragging .chats li:not(.is-target) img { transform: none; }
 /* toast */
 .toast {
   position: fixed; left: 50%; bottom: 28px; z-index: 100;
-  padding: 10px 16px; border-radius: 12px;
+  padding: 10px 16px; border-radius: calc(12px * var(--sm));
   background: rgba(30, 30, 30, .85); color: #fff;
   backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   opacity: 0; transform: translate(-50%, 20px) scale(.9); filter: blur(8px);
@@ -601,51 +743,50 @@ html.is-dragging .chats li:not(.is-target) img { transform: none; }
 .logo { transition: transform .35s var(--spring); }
 .logo:hover { transform: scale(1.06) rotate(-3deg); }
 .menu li { position: relative; }
-.chats li::before {
-  content: ""; position: absolute; z-index: -1; inset: -5px -8px; border-radius: 10px;
-  background: var(--field); opacity: 0; transform: scale(.96); transition: opacity .2s, transform .3s var(--spring);
-}
-.chats li:hover::before { opacity: 1; transform: none; }
-.menu li .sf-nav { transition: transform .3s var(--spring); }
-.menu li:hover .sf-nav { transform: scale(1.12); }
-.menu, .chats ul { isolation: isolate; }
-.search, .create { transition: background .2s, border-color .2s; cursor: pointer; }
-.search:hover, .create:hover { background: #efefef; }
+.menu { isolation: isolate; }
 .story { transition: border-color .3s, transform .35s var(--spring); background: none; }
 .story img.is-lifted { opacity: 0; }
 .story img.is-returning { animation: avaBack .3s ease-out; }
 @keyframes avaBack { from { opacity: 0; filter: blur(6px); transform: scale(.85); } to { opacity: 1; filter: none; transform: none; } }
 .story:hover { transform: translateY(-2px) scale(1.04); }
 .post__who::before, .post__more::before {
-  content: ""; position: absolute; z-index: -1; inset: -4px -6px; border-radius: 10px;
+  content: ""; position: absolute; z-index: -1; inset: -4px -6px; border-radius: calc(10px * var(--sm));
   background: var(--field); opacity: 0; transform: scale(.96); transition: opacity .2s, transform .3s var(--spring);
 }
-.post__more::before { inset: 0; border-radius: 8px; }
+.post__more::before { inset: 0; border-radius: calc(8px * var(--sm)); }
 .post__who:hover::before, .post__more:hover::before { opacity: 1; transform: none; }
 .post__more { transition: color .2s; }
 .post__more:hover { color: var(--black); }
 .post__date { cursor: pointer; transition: color .2s; }
 .post__date:hover { color: var(--black); }
 .media__frame { cursor: pointer; }
-.act__icon:hover { transform: scale(1.1); }
+.act--comment .act__icon:hover { transform: scale(1.1); }
 .act--comment:hover .act__icon, .act--share:hover .act__icon { color: #000; }
 .icon-btn { transition: background .2s; }
 .icon-btn .sf { transition: transform .35s var(--spring); }
 .icon-btn:hover .sf { transform: rotate(-12deg); }
 .me { cursor: pointer; transition: transform .35s var(--spring), opacity .2s; }
 .me:hover { transform: scale(1.05); }
-.chats li { position: relative; }
 .chats li img { transition: transform .3s var(--spring); }
 .chats li:hover img { transform: scale(1.06); }
 
 /* ---------- pressed: every hoverable thing gives a little under the pointer ----------
    uses the separate `scale` property, so it stacks with the hover transforms instead of replacing them */
-.menu li { transition: color .2s, scale .25s var(--spring); }
+.menu li { transition: color .2s; }
+/* a click on a menu item answers with an «error» shake: left-right, dying out with a bounce */
+.menu li.is-shake { animation: shake .3s cubic-bezier(.36, .07, .19, .97); }
+/* a short, quick «no»: smaller swings, fewer of them — and blurred while it shakes */
+@keyframes shake {
+  0%, 100% { translate: 0 0; filter: blur(0); }
+  20% { translate: -4px 0; filter: blur(1.5px); }
+  45% { translate: 3px 0; filter: blur(1.2px); }
+  70% { translate: -1.5px 0; filter: blur(.6px); }
+  88% { translate: .5px 0; filter: blur(.2px); }
+}
 .logo { transition: transform .35s var(--spring), scale .25s var(--spring); }
-.search, .create { transition: background .2s, border-color .2s, scale .25s var(--spring); }
 .story { transition: border-color .3s, transform .35s var(--spring), scale .25s var(--spring); }
 .post__who, .chats li, .player__track { transition: scale .25s var(--spring); }
-.post__more, .post__date { transition: color .2s, scale .25s var(--spring); }
+.post__more { transition: color .2s, scale .25s var(--spring); }
 .media__nav { transition: opacity .2s, filter .3s, transform .45s var(--spring), background .2s, scale .25s var(--spring); }
 .icon-btn { transition: background .2s, scale .25s var(--spring); }
 .me { transition: transform .35s var(--spring), opacity .2s, scale .25s var(--spring); }
@@ -654,8 +795,8 @@ html.is-dragging .chats li:not(.is-target) img { transform: none; }
 .pip { transition: scale .3s var(--spring); }
 .nav__foot a { display: inline-block; transition: color .2s, scale .25s var(--spring); }
 
-.menu li:active, .post__who:active, .chats li:active, .player__track:active, .nav__foot a:active { scale: .96; }
-.logo:active, .story:active, .me:active, .icon-btn:active, .post__more:active, .post__date:active { scale: .92; }
+.post__who:active, .chats li:active, .player__track:active, .nav__foot a:active { scale: .96; }
+.logo:active, .story:active, .me:active, .icon-btn:active, .post__more:active { scale: .92; }
 .search:active, .create:active { scale: .97; }
 .media__nav:active, .pip__close:active, .sv__close:active { scale: .88; }
 .pip:active { scale: .985; }
@@ -665,3 +806,13 @@ html.is-dragging .chats li:not(.is-target) img { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- smooth corners everywhere: one lightly softened corner (superellipse(1.25) — a quarter of the way from
+   a plain round corner to a full squircle) on every element, radii × --sm (1.12), which reads like Figma's ~15%
+   corner smoothing. Circles stay circles ---------- */
+@supports (corner-shape: superellipse(1.25)) {
+  :root { --sm: 1.12; }
+  *, *::before, *::after { corner-shape: superellipse(1.25); }
+  .pip__toggle, .peer__ok, .sv__close, .media__nav, .drag-ghost.is-sent { corner-shape: round; }
+}
+

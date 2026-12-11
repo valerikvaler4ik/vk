@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VK — лента</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261213e">
 </head>
-<body>
+<body id="top">
   <!-- icon sprite (stand-ins for the SF Symbols used in the Figma design) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-house" viewBox="0 0 24 24"><path fill="currentColor" d="M11.3 2.6a1 1 0 0 1 1.4 0l8.5 7.9a1 1 0 0 1-.7 1.7H19v7.6c0 1-.8 1.7-1.7 1.7h-2.8v-5.3c0-.6-.4-1-1-1h-3c-.6 0-1 .4-1 1v5.3H6.7c-1 0-1.7-.8-1.7-1.7v-7.6H3.5a1 1 0 0 1-.7-1.7z"/></symbol>
@@ -31,11 +31,14 @@
     <symbol id="i-send" viewBox="0 0 24 24"><path fill="currentColor" d="M4.4 4.3c-.6-.3-1.3.3-1 1l2.3 6.2c.1.3.1.7 0 1L3.4 18.7c-.3.7.4 1.3 1 1l15.8-7c.6-.3.6-1.1 0-1.4z"/></symbol>
   </svg>
 
+  <!-- backdrop for the sticky top bar, the full width of the screen: white fading down over a blur that goes 10px → 0 -->
+  <div class="topbar-bg is-top" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
   <div class="app">
     <!-- LEFT NAV -->
     <aside class="nav">
       <div class="nav__inner">
-        <a class="logo" href="#" aria-label="ВКонтакте"><img src="assets/vk-logo.svg" width="40" height="40" alt=""></a>
+        <a class="logo" href="#top" aria-label="ВКонтакте"><img src="assets/vk-logo.svg?v=2" width="40" height="40" alt=""></a>
         <ul class="menu">
           <li class="is-active"><i class="sf sf-nav">&#x10039F;</i>Лента</li>
           <li><i class="sf sf-nav">&#x10213A;</i>Сообщения</li>
@@ -53,16 +56,8 @@
     <!-- FEED -->
     <main class="feed">
       <div class="topbar">
+        <!-- search, then the music track, and «Создать» in the far right corner — no plates -->
         <label class="search"><span class="sf-search">&#x1002AB; </span><input placeholder="Поиск" aria-label="Поиск"></label>
-        <button class="create">&#x10017C; Создать</button>
-      </div>
-      <div class="stories" id="stories"></div>
-      <div class="posts" id="posts"></div>
-    </main>
-
-    <!-- RIGHT -->
-    <aside class="side">
-      <div class="side__inner">
         <div class="player">
           <div class="player__track" id="player">
             <div class="player__cover"><img src="assets/people/p3.jpg" alt=""><span class="wave" aria-hidden="true"><i style="--h:5px;--d:-.2s"></i><i style="--h:10px;--d:-.6s"></i><i style="--h:14px;--d:-.1s"></i><i style="--h:9px;--d:-.45s"></i><i style="--h:5px;--d:-.8s"></i></span></div>
@@ -72,26 +67,42 @@
               <button class="pc pc--next" aria-label="Следующий трек"><i class="sf">&#x100290;</i></button>
             </div>
           </div>
-          <button class="icon-btn" aria-label="Уведомления"><i class="sf sf-rounded sf-21">&#x1002DA;</i></button>
-          <img class="me" src="assets/people/p1.jpg" width="40" height="40" alt="Профиль">
         </div>
-        <section class="chats">
-          <h3>Чаты</h3>
+        <button class="create">&#x10017C; Создать</button>
+      </div>
+      <div class="stories" id="stories"></div>
+      <div class="posts" id="posts"></div>
+    </main>
+
+    <!-- RIGHT -->
+    <aside class="side">
+      <div class="side__inner">
+        <div class="side__top">
+          <!-- the avatar, with notifications right under it -->
+          <div class="me-col">
+            <img class="me" src="assets/people/p1.jpg" width="40" height="40" alt="Профиль">
+            <button class="icon-btn" aria-label="Уведомления"><i class="sf sf-rounded sf-21">&#x1002DA;</i></button>
+          </div>
+        </div>
+        <!-- chats: a dock of square avatars in the bottom-right corner (Figma 267:270); sits above the video while it is open -->
+        <section class="chats" aria-label="Чаты">
           <ul id="chats"></ul>
+          <button class="icon-btn chats__all" aria-label="Все сообщения"><i class="sf sf-rounded sf-21">&#x10213A;</i></button>
         </section>
-        <div class="pip" id="pip">
-          <img class="pip__media" src="assets/pip.gif" alt="">
-          <canvas class="pip__freeze"></canvas>
-          <span class="pip__shade"></span>
-          <button class="pip__close" aria-label="Закрыть"><i class="sf">&#x100184;</i></button>
-          <button class="pip__toggle" aria-label="Пауза" data-swap-ms="220"><i class="sf">&#x100286;</i></button>
-          <div class="pip__bar"><i></i></div>
-        </div>
       </div>
     </aside>
   </div>
 
+  <!-- picture-in-picture: straight in <body>, so it sits on the top layer above all the content (an open story still covers it) -->
+  <div class="pip" id="pip">
+    <img class="pip__media" src="assets/pip.gif" alt="">
+    <canvas class="pip__freeze"></canvas>
+    <span class="pip__shade"></span>
+    <button class="pip__close" aria-label="Закрыть"><i class="sf">&#x100184;</i></button>
+    <button class="pip__toggle" aria-label="Пауза" data-swap-ms="220"><i class="sf">&#x100286;</i></button>
+    <div class="pip__bar"><i></i></div>
+  </div>
   <div class="toast" id="toast"></div>
-  <script src="app.js"></script>
+  <script src="app.js?v=20261213e"></script>
 </body>
 </html>
